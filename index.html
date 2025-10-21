@@ -1,0 +1,178 @@
+<!DOCTYPE html><html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Celestial R Dashboard</title>
+<style>
+/* --- Global Styles --- */
+body, html {
+  margin: 0;
+  padding: 0;
+  font-family: 'Segoe UI', sans-serif;
+  min-height: 100vh;
+  background: linear-gradient(270deg, #6a11cb, #2575fc, #6a11cb);
+  background-size: 600% 600%;
+  animation: gradientBG 20s ease infinite;
+  color: #fff;
+}@keyframes gradientBG { 0% {background-position: 0% 50%;} 50% {background-position: 100% 50%;} 100% {background-position: 0% 50%;} }
+
+button, input, select, textarea { font-family: inherit; }
+
+/* --- Glass Cards --- */ .card { backdrop-filter: blur(12px); background: rgba(255, 255, 255, 0.1); border-radius: 16px; padding: 1rem; margin: 1rem; transition: transform 0.3s ease, box-shadow 0.3s ease; } .card:hover { transform: translateY(-5px); box-shadow: 0 8px 20px rgba(0,0,0,0.3); }
+
+/* --- Buttons --- */ button.primary { background: #6a11cb; border: none; padding: 0.5rem 1rem; border-radius: 8px; cursor: pointer; transition: all 0.2s ease; } button.primary:hover { box-shadow: 0 0 12px #fff; transform: scale(1.05); }
+
+/* --- Layout --- */ .container { padding: 2rem; max-width: 1200px; margin: auto; } .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1rem; } input[type=text] { padding: 0.5rem; border-radius: 8px; border: none; margin-bottom: 1rem; width: 100%; }
+
+/* --- Dark/Light Toggle --- */ #themeToggle { position: fixed; top: 1rem; right: 1rem; z-index: 999; } body.light { color: #000; } body.light .card { background: rgba(255,255,255,0.8); color: #000; } body.light button.primary { background: #2575fc; color: #fff; } </style>
+
+</head>
+<body>
+<button id="themeToggle">Toggle Theme</button>
+<div class="container"><h1>Celestial R Dashboard</h1><!-- Admin Login --><section id="adminLogin">
+<h2>Admin Login</h2>
+<input type="password" id="adminPassword" placeholder="Enter Admin Password"><button id="adminLoginBtn" class="primary">Login</button>
+<p id="adminStatus"></p>
+</section><!-- Members Section --><section id="members">
+<h2>Members</h2>
+<input type="text" id="memberSearch" placeholder="Search members...">
+<div class="grid" id="memberGrid"></div>
+</section><!-- Memes Section --><section id="memes">
+<h2>Memes (Admin only)</h2>
+<input type="file" id="memeUpload" multiple disabled>
+<div class="grid" id="memeGrid"></div>
+</section><!-- Chat Section --><section id="chat">
+<h2>Public Chat</h2>
+<div id="chatMessages" style="height:200px; overflow-y:auto;"></div>
+<input type="text" id="chatInput" placeholder="Type a message..."><button id="sendChat" class="primary">Send</button>
+</section><!-- TikTok Section --><section id="tiktok">
+<h2>TikTok Feed</h2>
+<div id="tiktokEmbed"></div>
+</section><!-- Apps Section --><section id="apps">
+<h2>Apps</h2>
+<div class="grid" id="appsGrid"></div>
+</section></div><!-- Firebase SDKs --><script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script><script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script><script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js"></script><script>
+// --- Firebase Config ---
+const firebaseConfig = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+  projectId: "YOUR_PROJECT_ID",
+  storageBucket: "YOUR_PROJECT_ID.appspot.com",
+  messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
+  appId: "YOUR_APP_ID"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+const storage = firebase.storage();
+
+// --- Theme Toggle ---
+const toggleBtn = document.getElementById('themeToggle');
+toggleBtn.addEventListener('click', ()=>{
+  document.body.classList.toggle('light');
+});
+
+// --- Admin Password ---
+let isAdmin = false;
+const adminPassword = 'celestial2025';
+const adminLoginBtn = document.getElementById('adminLoginBtn');
+const adminStatus = document.getElementById('adminStatus');
+const memeUploadInput = document.getElementById('memeUpload');
+adminLoginBtn.addEventListener('click', ()=>{
+  const input = document.getElementById('adminPassword').value;
+  if(input === adminPassword){
+    isAdmin = true;
+    adminStatus.textContent = 'Admin access granted';
+    memeUploadInput.disabled = false;
+  } else {
+    adminStatus.textContent = 'Incorrect password';
+  }
+});
+
+// --- Members ---
+const memberGrid = document.getElementById('memberGrid');
+const memberSearch = document.getElementById('memberSearch');
+function renderMembers(filter='') {
+  memberGrid.innerHTML = '';
+  db.collection('members').get().then(snapshot=>{
+    snapshot.forEach(doc=>{
+      const data = doc.data();
+      if(data.name.toLowerCase().includes(filter.toLowerCase())){
+        const div = document.createElement('div');
+        div.className = 'card';
+        div.innerHTML = `<h3>${data.name} ${data.badge||''}</h3><p>${data.details||''}</p>`;
+        if(isAdmin){
+          const delBtn = document.createElement('button');
+          delBtn.textContent='Delete';
+          delBtn.className='primary';
+          delBtn.addEventListener('click', ()=> db.collection('members').doc(doc.id).delete().then(()=> renderMembers(filter)));
+          div.appendChild(delBtn);
+        }
+        memberGrid.appendChild(div);
+      }
+    });
+  });
+}
+memberSearch.addEventListener('input', e=> renderMembers(e.target.value));
+renderMembers();
+
+// --- Memes ---
+memeUploadInput.addEventListener('change', async e => {
+  if(!isAdmin) return;
+  const files = Array.from(e.target.files);
+  for(let file of files){
+    const ref = storage.ref('memes/'+file.name);
+    await ref.put(file);
+    const url = await ref.getDownloadURL();
+    await db.collection('memes').add({url, reactions:{fire:0,laugh:0,heart:0}});
+  }
+  loadMemes();
+});
+const memeGrid = document.getElementById('memeGrid');
+function loadMemes(){
+  memeGrid.innerHTML='';
+  db.collection('memes').get().then(snapshot=>{
+    snapshot.forEach(doc=>{
+      const data = doc.data();
+      const div = document.createElement('div');
+      div.className='card';
+      div.innerHTML=`<img src="${data.url}" style="width:100%"><p>🔥 ${data.reactions.fire} 😂 ${data.reactions.laugh} ❤️ ${data.reactions.heart}</p>`;
+      if(isAdmin){
+        const delBtn = document.createElement('button');
+        delBtn.textContent='Delete';
+        delBtn.className='primary';
+        delBtn.addEventListener('click', ()=> db.collection('memes').doc(doc.id).delete().then(loadMemes));
+        div.appendChild(delBtn);
+      }
+      memeGrid.appendChild(div);
+    });
+  });
+}
+loadMemes();
+
+// --- Chat ---
+const chatMessages = document.getElementById('chatMessages');
+const chatInput = document.getElementById('chatInput');
+const sendChat = document.getElementById('sendChat');
+sendChat.addEventListener('click', ()=>{
+  const text = chatInput.value.trim();
+  if(text){
+    db.collection('chat').add({message:text, timestamp:Date.now()});
+    chatInput.value='';
+  }
+});
+db.collection('chat').orderBy('timestamp').onSnapshot(snapshot=>{
+  chatMessages.innerHTML='';
+  snapshot.forEach(doc=>{
+    const data=doc.data();
+    const div = document.createElement('div');
+    div.textContent = data.message;
+    chatMessages.appendChild(div);
+  });
+});
+
+// --- TikTok Embed ---
+const tiktokEmbed = document.getElementById('tiktokEmbed');
+tiktokEmbed.innerHTML = `<blockquote class="tiktok-embed" cite="https://www.tiktok.com/@ezekiel.kamau16" data-unique-id="ezekiel.kamau16" style="max-width: 325px; min-width: 325px;" > <section> <a target="_blank" title="TikTok" href="https://www.tiktok.com/@ezekiel.kamau16">@ezekiel.kamau16</a> </section> </blockquote> <script async src="https://www.tiktok.com/embed.js"></script>`;// --- Apps --- const appsGrid = document.getElementById('appsGrid'); function loadApps(){ appsGrid.innerHTML=''; db.collection('apps').get().then(snapshot=>{ snapshot.forEach(doc=>{ const data=doc.data(); const div = document.createElement('div'); div.className='card'; div.innerHTML=<a href="${data.link}" target="_blank"><img src="${data.icon}" style="width:50px;height:50px"><p>${data.name}</p></a>; if(isAdmin){ const delBtn = document.createElement('button'); delBtn.textContent='Delete'; delBtn.className='primary'; delBtn.addEventListener('click', ()=> db.collection('apps').doc(doc.id).delete().then(loadApps)); div.appendChild(delBtn); } appsGrid.appendChild(div); }); }); } loadApps(); </script>
+
+</body>
+  </html>
